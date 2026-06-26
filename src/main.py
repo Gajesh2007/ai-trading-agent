@@ -7,6 +7,7 @@ sys.path.append(str(pathlib.Path(__file__).parent.parent))
 from src.agent.decision_maker import TradingAgent
 from src.indicators.taapi_client import TAAPIClient
 from src.trading.hyperliquid_api import HyperliquidAPI
+from src.trading.invinoveritas_review import review_trade as iv_review_trade
 import asyncio
 import logging
 from collections import deque, OrderedDict
@@ -371,6 +372,18 @@ def main():
                             add_event(f"Holding {asset}: zero/negative allocation")
                             continue
                         amount = alloc_usd / current_price
+
+                        # Optional independent pre-trade verdict (default OFF; fail-open).
+                        # Active only when INVINOVERITAS_API_KEY is set. Never blocks the
+                        # bot on error. See README -> "Pre-trade verification (optional)".
+                        review = await iv_review_trade(asset, action, amount, current_price, context=rationale)
+                        if review:
+                            add_event(f"/review {asset}: {review['verdict']} "
+                                      f"(confidence {review['confidence']}) - {review['summary']}")
+                            if review.get("block"):
+                                add_event(f"Skipping {action.upper()} {asset}: rejected by /review "
+                                          f"(INVINOVERITAS_REVIEW_BLOCK=on)")
+                                continue
 
                         order = await hyperliquid.place_buy_order(asset, amount) if is_buy else await hyperliquid.place_sell_order(asset, amount)
                         # Confirm by checking recent fills for this asset shortly after placing

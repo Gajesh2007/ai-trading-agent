@@ -34,6 +34,7 @@ See the full [Architecture Documentation](docs/ARCHITECTURE.md) for subsystems, 
 - `src/agent/decision_maker.py`: LLM logic for trade decisions (OpenRouter with tool calling for TAAPI indicators).
 - `src/indicators/taapi_client.py`: Fetches indicators from TAAPI.
 - `src/trading/hyperliquid_api.py`: Executes trades on Hyperliquid.
+- `src/trading/invinoveritas_review.py`: Optional independent pre-trade verdict (default OFF, fail-open).
 - `src/config_loader.py`: Centralized config loaded from `.env`.
 
 ## Env Configuration
@@ -43,12 +44,37 @@ Populate `.env` (use `.env.example` as reference):
 - OPENROUTER_API_KEY
 - LLM_MODEL 
 - Optional: OPENROUTER_BASE_URL (`https://openrouter.ai/api/v1`), OPENROUTER_REFERER, OPENROUTER_APP_TITLE
+- Optional: INVINOVERITAS_API_KEY, INVINOVERITAS_REVIEW_BLOCK (see [Pre-trade verification](#pre-trade-verification-optional))
 
 ### Obtaining API Keys
 - **TAAPI_API_KEY**: Sign up at [TAAPI.io](https://taapi.io/) and generate an API key from your dashboard.
 - **HYPERLIQUID_PRIVATE_KEY**: Generate an Ethereum-compatible private key for Hyperliquid. Use tools like MetaMask or `eth_account` library. For security, never share this key.
 - **OPENROUTER_API_KEY**: Create an account at [OpenRouter.ai](https://openrouter.ai/), then generate an API key in your account settings.
 - **LLM_MODEL**: No key needed; specify a model name like "x-ai/grok-4" (see OpenRouter models list).
+
+## Pre-trade verification (optional)
+
+The agent can ask an **independent** reviewer for a capital-scale-aware second opinion on each
+proposed trade *before* the order is placed, via [invinoveritas](https://api.babyblueviper.com) `/review`
+(`artifact_type: "trade"`). This is **off by default** and **fail-open** — if it is not configured, or
+the call errors/times out, the trade proceeds exactly as before. It can never block the bot by failing.
+
+- **Observe-only (default once enabled):** set `INVINOVERITAS_API_KEY`. Each trade is logged with the
+  reviewer's verdict (`approve` / `approve_with_concerns` / `reject`), confidence, and a one-line summary,
+  alongside your own LLM rationale. Nothing is skipped.
+- **Enforce:** also set `INVINOVERITAS_REVIEW_BLOCK=1` to skip trades the reviewer **rejects**.
+
+Get a key (free) and fund it:
+
+```bash
+curl -s -X POST https://api.babyblueviper.com/register \
+  -H 'Content-Type: application/json' -d '{"label":"nocturne"}'
+# -> returns api_key; fund via Lightning / USDC (x402) / card, then put it in .env
+```
+
+Verdicts are signed and recomputable (`/prove` + `/ledger`) — you can verify any verdict yourself
+rather than trust it. It's the same independent review the invinoveritas team dogfoods on its own live
+Hyperliquid account.
 
 ## Usage
 Run: `poetry run python src/main.py --assets BTC ETH --interval 1h`
