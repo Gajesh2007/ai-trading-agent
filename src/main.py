@@ -373,30 +373,36 @@ def main():
                         amount = alloc_usd / current_price
 
                         order = await hyperliquid.place_buy_order(asset, amount) if is_buy else await hyperliquid.place_sell_order(asset, amount)
-                        # Confirm by checking recent fills for this asset shortly after placing
+                        entry_oids = set(hyperliquid.extract_oids(order))
+                        statuses = ((order.get("response") or {}).get("data") or {}).get("statuses") or []
+                        filled = any(isinstance(st, dict) and "filled" in st for st in statuses)
+                        # Confirm by checking recent fills for matching oid shortly after placing
                         await asyncio.sleep(1)
-                        fills_check = await hyperliquid.get_recent_fills(limit=10)
-                        filled = False
-                        for fc in reversed(fills_check):
-                            try:
-                                if (fc.get('coin') == asset or fc.get('asset') == asset):
+                        if not filled and entry_oids:
+                            fills_check = await hyperliquid.get_recent_fills(limit=10)
+                            for fc in reversed(fills_check):
+                                if isinstance(fc, dict) and fc.get("oid") in entry_oids:
                                     filled = True
                                     break
-                            except Exception:
-                                continue
                         trade_log.append({"type": action, "price": current_price, "amount": amount, "exit_plan": output["exit_plan"], "filled": filled})
                         tp_oid = None
                         sl_oid = None
                         if output["tp_price"]:
-                            tp_order = await hyperliquid.place_take_profit(asset, is_buy, amount, output["tp_price"])
-                            tp_oids = hyperliquid.extract_oids(tp_order)
-                            tp_oid = tp_oids[0] if tp_oids else None
-                            add_event(f"TP placed {asset} at {output['tp_price']}")
+                            try:
+                                tp_order = await hyperliquid.place_take_profit(asset, is_buy, amount, output["tp_price"])
+                                tp_oids = hyperliquid.extract_oids(tp_order)
+                                tp_oid = tp_oids[0] if tp_oids else None
+                                add_event(f"TP placed {asset} at {output['tp_price']}")
+                            except RuntimeError as e:
+                                add_event(f"TP failed {asset} at {output['tp_price']}: {e}")
                         if output["sl_price"]:
-                            sl_order = await hyperliquid.place_stop_loss(asset, is_buy, amount, output["sl_price"])
-                            sl_oids = hyperliquid.extract_oids(sl_order)
-                            sl_oid = sl_oids[0] if sl_oids else None
-                            add_event(f"SL placed {asset} at {output['sl_price']}")
+                            try:
+                                sl_order = await hyperliquid.place_stop_loss(asset, is_buy, amount, output["sl_price"])
+                                sl_oids = hyperliquid.extract_oids(sl_order)
+                                sl_oid = sl_oids[0] if sl_oids else None
+                                add_event(f"SL placed {asset} at {output['sl_price']}")
+                            except RuntimeError as e:
+                                add_event(f"SL failed {asset} at {output['sl_price']}: {e}")
                         # Reconcile: if opposite-side position exists or TP/SL just filled, clear stale active_trades for this asset
                         for existing in active_trades[:]:
                             if existing.get('asset') == asset:

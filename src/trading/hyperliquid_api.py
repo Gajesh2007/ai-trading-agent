@@ -143,6 +143,20 @@ class HyperliquidAPI:
                 return round(amount, decimals)
         return round(amount, 8)
 
+    def _validate_order_response(self, order_result, asset: str):
+        """Raise RuntimeError if Hyperliquid returns a top-level or per-order error status."""
+        if not isinstance(order_result, dict):
+            raise RuntimeError(f"Unexpected order response for {asset}: {order_result!r}")
+        if "error" in order_result:
+            raise RuntimeError(f"Order failed for {asset}: {order_result['error']}")
+        if order_result.get("status") != "ok":
+            raise RuntimeError(f"Order failed for {asset}: {order_result.get('response', order_result)}")
+        statuses = ((order_result.get("response") or {}).get("data") or {}).get("statuses") or []
+        errors = [st["error"] for st in statuses if isinstance(st, dict) and st.get("error")]
+        if errors:
+            raise RuntimeError(f"Order rejected for {asset}: {'; '.join(str(e) for e in errors)}")
+        return order_result
+
     async def place_buy_order(self, asset, amount, slippage=0.01):
         """Submit a market buy order with exchange-side rounding and retry logic.
 
@@ -155,7 +169,8 @@ class HyperliquidAPI:
             Raw SDK response from :meth:`Exchange.market_open`.
         """
         amount = self.round_size(asset, amount)
-        return await self._retry(lambda: self.exchange.market_open(asset, True, amount, None, slippage))
+        res = await self._retry(lambda: self.exchange.market_open(asset, True, amount, None, slippage))
+        return self._validate_order_response(res, asset)
 
     async def place_sell_order(self, asset, amount, slippage=0.01):
         """Submit a market sell order with exchange-side rounding and retry logic.
@@ -169,7 +184,8 @@ class HyperliquidAPI:
             Raw SDK response from :meth:`Exchange.market_open`.
         """
         amount = self.round_size(asset, amount)
-        return await self._retry(lambda: self.exchange.market_open(asset, False, amount, None, slippage))
+        res = await self._retry(lambda: self.exchange.market_open(asset, False, amount, None, slippage))
+        return self._validate_order_response(res, asset)
 
     async def place_take_profit(self, asset, is_buy, amount, tp_price):
         """Create a reduce-only trigger order that executes a take-profit exit.
@@ -186,7 +202,8 @@ class HyperliquidAPI:
         """
         amount = self.round_size(asset, amount)
         order_type = {"trigger": {"triggerPx": tp_price, "isMarket": True, "tpsl": "tp"}}
-        return await self._retry(lambda: self.exchange.order(asset, not is_buy, amount, tp_price, order_type, True))
+        res = await self._retry(lambda: self.exchange.order(asset, not is_buy, amount, tp_price, order_type, True))
+        return self._validate_order_response(res, asset)
 
     async def place_stop_loss(self, asset, is_buy, amount, sl_price):
         """Create a reduce-only trigger order that executes a stop-loss exit.
@@ -203,7 +220,8 @@ class HyperliquidAPI:
         """
         amount = self.round_size(asset, amount)
         order_type = {"trigger": {"triggerPx": sl_price, "isMarket": True, "tpsl": "sl"}}
-        return await self._retry(lambda: self.exchange.order(asset, not is_buy, amount, sl_price, order_type, True))
+        res = await self._retry(lambda: self.exchange.order(asset, not is_buy, amount, sl_price, order_type, True))
+        return self._validate_order_response(res, asset)
 
     async def cancel_order(self, asset, oid):
         """Cancel a single order by identifier for a given asset.
