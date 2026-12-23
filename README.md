@@ -43,6 +43,7 @@ Populate `.env` (use `.env.example` as reference):
 - OPENROUTER_API_KEY
 - LLM_MODEL 
 - Optional: OPENROUTER_BASE_URL (`https://openrouter.ai/api/v1`), OPENROUTER_REFERER, OPENROUTER_APP_TITLE
+- Optional: ASSETFEED_API_KEY (turns on the crowd data tool, see Tool Calling)
 
 ### Obtaining API Keys
 - **TAAPI_API_KEY**: Sign up at [TAAPI.io](https://taapi.io/) and generate an API key from your dashboard.
@@ -71,6 +72,15 @@ docker run --rm -p 3000:3000 --env-file .env trading-agent
 
 ## Tool Calling
 The agent can dynamically fetch any TAAPI indicator (e.g., EMA, RSI) via tool calls. See [TAAPI Indicators](https://taapi.io/indicators/) and [EMA Example](https://taapi.io/indicators/exponential-moving-average/) for details.
+
+### Crowd data (optional)
+With `ASSETFEED_API_KEY` set, the model also gets `fetch_assetfeed_crowd`: for one coin, how many posts mentioned it on each of the last 7 days (the default) and a 0-100 sentiment index ([AssetFeed API](https://assetfeed.com/market-data/api?utm_source=github&utm_medium=pr&utm_campaign=integrations&utm_content=ai-trading-agent)). Without the key the tool is not offered and nothing changes.
+
+The figures are daily and the newest day can be a day or two old, so they are background for the model, not an intraday input or a trading signal. They contain no prices. Answers are cached for 12 hours per coin.
+
+`ASSETFEED_DAYS` changes the number of days (3, 7, 14, 30, 90, 180 or 365). A rejected key, a range the key does not include and a key with no requests left are logged and returned to the model as a clear message.
+
+Tests (mocked HTTP): `poetry run python -m unittest discover -s tests -t .`
 
 ## Deployment to EigenCloud
 
