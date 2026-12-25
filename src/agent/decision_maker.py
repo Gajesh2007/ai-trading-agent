@@ -3,6 +3,7 @@
 import requests
 from src.config_loader import CONFIG
 from src.indicators.taapi_client import TAAPIClient
+from src.indicators.assetfeed_client import AssetFeedClient
 import json
 import logging
 from datetime import datetime
@@ -19,6 +20,8 @@ class TradingAgent:
         self.referer = CONFIG.get("openrouter_referer")
         self.app_title = CONFIG.get("openrouter_app_title")
         self.taapi = TAAPIClient()
+        assetfeed_key = CONFIG.get("assetfeed_api_key")
+        self.assetfeed = AssetFeedClient(assetfeed_key, CONFIG.get("assetfeed_days")) if assetfeed_key else None
         # Fast/cheap sanitizer model to normalize outputs on parse failures
         self.sanitize_model = CONFIG.get("sanitize_model") or "openai/gpt-5"
 
@@ -112,6 +115,24 @@ class TradingAgent:
                 },
             },
         }]
+        if self.assetfeed:
+            tools.append({
+                "type": "function",
+                "function": {
+                    "name": "fetch_assetfeed_crowd",
+                    "description": (
+                        "Recent daily crowd data for one coin from AssetFeed: how many posts "
+                        "mention it each day and a 0-100 sentiment index. It lags by a day or two, so use it "
+                        "as background context, not for timing. It has no prices and is not a trading signal."
+                    ),
+                    "parameters": {
+                        "type": "object",
+                        "properties": {"asset": {"type": "string", "description": "Coin ticker, e.g. BTC"}},
+                        "required": ["asset"],
+                        "additionalProperties": False,
+                    },
+                },
+            })
 
         headers = {
             "Authorization": f"Bearer {self.api_key}",
@@ -297,6 +318,19 @@ class TradingAgent:
             tool_calls = message.get("tool_calls") or []
             if allow_tools and tool_calls:
                 for tc in tool_calls:
+                    if self.assetfeed and tc.get("function", {}).get("name") == "fetch_assetfeed_crowd":
+                        try:
+                            asset = json.loads(tc["function"].get("arguments") or "{}")["asset"]
+                            content = json.dumps(self.assetfeed.get_crowd(asset))
+                        except (json.JSONDecodeError, KeyError, TypeError) as ex:
+                            content = f"Error: {str(ex)}"
+                        messages.append({
+                            "role": "tool",
+                            "tool_call_id": tc.get("id"),
+                            "name": "fetch_assetfeed_crowd",
+                            "content": content,
+                        })
+                        continue
                     if tc.get("type") == "function" and tc.get("function", {}).get("name") == "fetch_taapi_indicator":
                         args = json.loads(tc["function"].get("arguments") or "{}")
                         try:

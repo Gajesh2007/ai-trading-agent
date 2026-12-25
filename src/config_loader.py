@@ -75,6 +75,9 @@ CONFIG = {
     # Hyperliquid network/base URL overrides
     "hyperliquid_base_url": _get_env("HYPERLIQUID_BASE_URL"),
     "hyperliquid_network": _get_env("HYPERLIQUID_NETWORK", "mainnet"),
+    # Optional crowd data tool, off unless a key is set
+    "assetfeed_api_key": _get_env("ASSETFEED_API_KEY"),
+    "assetfeed_days": _get_env("ASSETFEED_DAYS"),
     # LLM via OpenRouter
     "openrouter_api_key": _get_env("OPENROUTER_API_KEY", required=True),
     "openrouter_base_url": _get_env("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"),
